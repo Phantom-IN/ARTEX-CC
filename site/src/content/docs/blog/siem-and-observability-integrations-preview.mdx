@@ -44,6 +44,6 @@ The new [Integrations](/docs/integrations/) section has a page for each route: t
 
 Each page says how its examples were checked. The Collector, Vector, Fluent Bit and Filebeat configs pass their own validators (`otelcol validate`, `vector validate`, `fluent-bit --dry-run`, `filebeat test config`), and the Collector, Vector and Fluent Bit pipelines were also run against sample records. Running them turned up a real bug: a redaction statement in our own draft Collector config silently dropped the value it was meant to mask. Everything else, including vendor query languages and parser formats, is written from vendor documentation and marked that way. None of it has been run against a live vendor account yet.
 
-A Grafana, Loki and Alloy example is being built as a separate repository and will be linked from the overview when it is published.
+A Grafana, Loki and Alloy example lives in a separate repository, [artex-cc-grafana-example](https://github.com/sresarehumantoo/artex-cc-grafana-example), with dashboards, alert rules and a standalone compose stack.
 
 If you run one of these products and want to try the configs once the stream lands, or spot something wrong now, open an issue.
