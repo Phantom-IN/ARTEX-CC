@@ -20,7 +20,7 @@ ARTEX does not contain any vendor client. It writes standard outputs, and your s
 | Output | What it carries | Default |
 |---|---|---|
 | JSONL files | One file per stream under `<data>/audit/`: `target.jsonl`, `agent.jsonl`, `anthropic.jsonl`. One record per line, rotated by rename, never truncated in place. The authoritative copy, kept 7 days by default | Always on |
-| OTLP logs | The same records as OTel log events over OTLP/HTTP (`http/protobuf` by default). Standard `OTEL_EXPORTER_OTLP_*` variables configure it but do not enable it | Off; `ARTEX_AUDIT_OTLP=on` |
+| OTLP logs | The same records as OTel log events over OTLP/HTTP (`http/protobuf` by default). Standard `OTEL_EXPORTER_OTLP_*` variables configure it but do not enable it | Off; `ARTEX_AUDIT_OTLP=target,agent` lists the streams to export |
 | HTTP sink | Batched NDJSON or JSON POSTs with static headers, for alerts only or for every record. Also serves as the alert webhook | Off |
 | ARTEX's own telemetry | Server logs through an OTel log bridge (and optional JSON on stderr), operational metrics over OTLP and a Prometheus `/metrics` endpoint | Off |
 
@@ -38,19 +38,19 @@ Each record carries `artex.stream`, so one pipeline can route all three.
 
 ### A record
 
-Records use OpenTelemetry semantic conventions as flat dotted keys, with ARTEX-only fields under `artex.*`. A proxied request:
+Each record is an OpenTelemetry log record written as one flat JSON object with dotted keys. The log record's own fields come first and use their OTel names (`time`, `severity_number`, `severity_text`, `event_name`, `body`); every other key is an attribute named by OpenTelemetry semantic conventions, with ARTEX-only fields under `artex.*`. `service.name`, `service.version`, `service.instance.id` and `artex.engagement_id` are resource attributes over OTLP. A proxied request:
 
 ```json
-{"schema":"artex.audit/v1","time":"2026-11-28T15:04:05.123456789Z","event.name":"artex.egress.http","event.id":"01JDZ6Q8K4V9W2B3N5M7P0R1ST","artex.stream":"target","artex.seq":4211,"severity":"INFO","service.name":"artex-cc","artex.task_id":"t-17","http.request.method":"POST","url.full":"https://app.example.test/api/login?token=REDACTED","server.address":"app.example.test","server.port":443,"http.response.status_code":200,"http.request.body.size":412,"http.response.body.size":1880,"artex.in_scope":true,"artex.scope_rule":"*.example.test","artex.identity":"chat/7f3a","artex.exchange_id":"x-9b1e"}
+{"time":"2026-11-28T15:04:05.123456789Z","severity_number":9,"severity_text":"INFO","event_name":"artex.http","body":"POST https://app.example.test/api/login?token=REDACTED 200","service.name":"artex-cc","service.version":"0.9.0","service.instance.id":"b2c4e1d0","artex.engagement_id":"eng_4d09","log.record.uid":"01JDZ6Q8K4V9W2B3N5M7P0R1ST","artex.seq":4211,"artex.schema_version":"1.0.0","artex.stream":"target","artex.task_id":"t-17","http.request.method":"POST","url.full":"https://app.example.test/api/login?token=REDACTED","url.template":"/api/login","server.address":"app.example.test","server.port":443,"http.response.status_code":200,"http.request.body.size":412,"http.response.body.size":1880,"artex.in_scope":true,"artex.destination_class":"target","artex.scope_rule":"*.example.test","artex.identity":"chat/7f3a","artex.attribution.identity_trust":"claimed","artex.exchange_id":"1764342245-0042"}
 ```
 
 An alert ARTEX raised about another request:
 
 ```json
-{"schema":"artex.audit/v1","time":"2026-11-28T15:04:09.000000001Z","event.name":"artex.alert","event.id":"01JDZ6QC0000000000000000AB","artex.stream":"target","artex.seq":4212,"severity":"WARN","service.name":"artex-cc","artex.task_id":"t-17","security_rule.name":"scope.out","security_rule.category":"scope","artex.alert.severity":"warning","server.address":"paste.example.net","server.port":443,"artex.in_scope":false,"artex.identity":"chat/7f3a","artex.subject_event_id":"01JDZ6QB9ZZZZZZZZZZZZZZZZZ"}
+{"time":"2026-11-28T15:04:09.000000001Z","severity_number":13,"severity_text":"WARN","event_name":"artex.alert","body":"paste.example.net is not in the scope of t-17","service.name":"artex-cc","service.version":"0.9.0","service.instance.id":"b2c4e1d0","artex.engagement_id":"eng_4d09","log.record.uid":"01JDZ6QC0000000000000000AB","artex.seq":4212,"artex.schema_version":"1.0.0","artex.stream":"target","artex.task_id":"t-17","security_rule.name":"scope.out","security_rule.description":"Out-of-scope egress","security_rule.category":"scope","artex.alert.severity":"warning","artex.subject_event_id":"01JDZ6QB9ZZZZZZZZZZZZZZZZZ","server.address":"paste.example.net","server.port":443,"artex.in_scope":false,"artex.identity":"chat/7f3a"}
 ```
 
-Detections run inside ARTEX, which holds the scope and the stored credentials, so backends only need to alert on `event.name == "artex.alert"`. Agent identity fields use Claude Code's own names (`session.id`, `agent_id`, `parent_agent_id`), and attribution that an agent process could alter is marked as claimed. See [Field mappings](/docs/integrations/field-mappings/) for ECS, Splunk CIM, OCSF, CrowdStrike CPS and Google SecOps UDM.
+Detections run inside ARTEX, which holds the scope and the stored credentials, so backends only need to alert on `event_name == "artex.alert"` and route on `artex.alert.severity` (`info`, `notice`, `warning`, `high`, `critical`). The record's own severity is coarser: `INFO` up to `notice`, `WARN` for `warning`, `ERROR` for `high` and `critical`. Agent identity fields use Claude Code's own names (`session.id`, `agent_id`, `parent_agent_id`), and attribution that an agent process could alter is marked as claimed. See [Field mappings](/docs/integrations/field-mappings/) for ECS, Splunk CIM, OCSF, CrowdStrike CPS and Google SecOps UDM.
 
 ## Choosing a route
 
@@ -74,7 +74,7 @@ Rules that apply everywhere:
 
 - The JSONL files are the source of truth. Shippers retry and resume from their own checkpoints; OTLP export can drop records under backpressure and counts what it drops.
 - Tail only the active `*.jsonl` names. Rotated files get a suffix that the glob does not match, so a tailer never reads a file twice.
-- Use `event.id` to deduplicate. Shippers deliver at least once.
+- Use `log.record.uid` to deduplicate. Shippers deliver at least once.
 - ARTEX's 7-day retention covers its local files only. Your backend's retention is yours to set, and the `anthropic` stream usually deserves a shorter one.
 - Keep the shipper's own traffic out of the recording proxy, so it is not audited as agent egress.
 - Several backends drop events older than a limit (Datadog 18 hours, Dynatrace 72 hours, CloudWatch 14 days). Replaying a long local backlog after an outage loses the older part there.
@@ -83,8 +83,8 @@ Rules that apply everywhere:
 
 The audit stream answers what the agents did. ARTEX's own telemetry answers whether the server is healthy: proxy throughput and interception failures, tool call errors and latency, intent claims and lapses, database latency, runner exits and usage-limit events, and how many audit records each sink exported or dropped. Every guide here covers both.
 
-- **Metrics:** scrape `/metrics` (enabled with `--metrics-listen`, loopback by default) with the collector's Prometheus receiver, or enable OTLP metrics with `ARTEX_OTEL_METRICS=on`. Metric temporality follows `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, which matters for backends that accept only delta.
-- **Logs:** `ARTEX_OTEL_LOGS=on` sends server logs over the same OTLP configuration, under their own instrumentation scope so they never mix with audit records. Without it, `ARTEX_LOG_FORMAT=json` writes JSON to stderr for `docker logs` or journald collection.
+- **Metrics:** scrape `/metrics` (enabled with `--metrics-listen`, loopback by default) with the collector's Prometheus receiver, or enable OTLP metrics with `ARTEX_METRICS_OTLP=on`. Metric temporality follows `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, which matters for backends that accept only delta.
+- **Logs:** `ARTEX_LOGS_OTLP=on` sends server logs over the same OTLP configuration, under their own instrumentation scope so they never mix with audit records. Without it, `ARTEX_LOG_FORMAT=json` writes JSON to stderr for `docker logs` or journald collection.
 
 These setting names are proposals from the plan and may change.
 

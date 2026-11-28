@@ -55,7 +55,7 @@ sinks:
     url: <agent connector URL from the console>
 ```
 
-The collector advances its checkpoint only after the destination confirms receipt, so delivery is at least once; deduplicate on `event.id`. `proxy: none` keeps the collector's own traffic out of the ARTEX recording proxy. Use the URL exactly as the console shows it; third-party guides disagree on whether a `/services/collector` path belongs on it.
+The collector advances its checkpoint only after the destination confirms receipt, so delivery is at least once; deduplicate on `log.record.uid`. `proxy: none` keeps the collector's own traffic out of the ARTEX recording proxy. Use the URL exactly as the console shows it; third-party guides disagree on whether a `/services/collector` path belongs on it.
 
 ## Parser (CPS)
 
@@ -66,7 +66,7 @@ parseJson()
 | #Vendor := "artex"
 | #event.module := "artex"
 | #event.dataset := format("artex.%s", field=["artex.stream"])
-| #event.kind := if(event.name == "artex.alert", then="alert", else="event")
+| #event.kind := if(event_name == "artex.alert", then="alert", else="event")
 | #ecs.version := "9.0.0"
 | #Cps.version := "1.2.0"
 | Parser.version := "0.1.0"
@@ -96,7 +96,7 @@ CrowdStrike also offers its own controls for AI coding agents that hook Claude C
 LogScale accepts OTLP at `/api/v1/ingest/otlp`, over HTTP with binary protobuf only and a bearer ingest token. CrowdStrike does not document an OTLP connector for NG-SIEM, so use Route 1 there.
 
 ```sh
-ARTEX_AUDIT_OTLP=on
+ARTEX_AUDIT_OTLP=target,agent
 OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://<logscale host>/api/v1/ingest/otlp/v1/logs
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <ingest token>"

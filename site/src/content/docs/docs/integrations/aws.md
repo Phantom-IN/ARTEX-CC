@@ -36,7 +36,7 @@ The agent's `logs.logs_collected.files.collect_list` takes a `file_path`, `log_g
 CloudWatch Logs has an OTLP endpoint (`/v1/logs`) that accepts SigV4 or a bearer API key with `logs:CallWithBearerToken`, with the log group and stream in `x-aws-log-group` and `x-aws-log-stream` headers. A static bearer key works from ARTEX directly:
 
 ```sh
-ARTEX_AUDIT_OTLP=on
+ARTEX_AUDIT_OTLP=target
 OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://logs.<region>.amazonaws.com/v1/logs
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>,x-aws-log-group=/artex/audit,x-aws-log-stream=target"
 ```

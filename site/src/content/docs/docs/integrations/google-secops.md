@@ -39,7 +39,7 @@ ARTEX_HTTP_SINK_FORMAT=ndjson
 ARTEX_HTTP_SINK_EVENTS=all
 ```
 
-SecOps limits batches to 4 MB and deduplicates on content within a log type; `event.id` makes each record distinct.
+SecOps limits batches to 4 MB and deduplicates on content within a log type; `log.record.uid` makes each record distinct.
 
 ## Google Cloud Logging
 

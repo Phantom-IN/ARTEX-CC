@@ -27,7 +27,7 @@ logs:
     tags: ["artex_stream:agent"]
 ```
 
-Each line must end with a newline, or the Agent waits for it indefinitely; ARTEX writes whole lines. JSON lines are parsed into attributes automatically. Add a pipeline date remapper on `time` so the record time is used.
+Each line must end with a newline, or the Agent waits for it indefinitely; ARTEX writes whole lines. JSON lines are parsed into attributes automatically. Add a pipeline date remapper on `time`, a status remapper on `severity_text` and a message remapper on `body`, so the record's own fields are used.
 
 For ARTEX's metrics, the Agent's OpenMetrics check can scrape `/metrics`.
 
@@ -50,8 +50,8 @@ Use with the [Vector base config](/docs/integrations/vector/).
 Datadog accepts OTLP logs over HTTP with protobuf and a `dd-api-key` header:
 
 ```sh
-ARTEX_AUDIT_OTLP=on
-ARTEX_OTEL_METRICS=on
+ARTEX_AUDIT_OTLP=target,agent
+ARTEX_METRICS_OTLP=on
 OTEL_EXPORTER_OTLP_ENDPOINT=<Datadog OTLP intake for your site>
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="dd-api-key=<api key>"
@@ -62,7 +62,7 @@ Datadog recommends an Agent or Collector in production. Logs request bodies over
 
 ## Detections
 
-Create a log monitor or a Cloud SIEM rule on `service:artex-cc @event.name:artex.alert`, grouped by `@security_rule.name` and `@artex.identity`. Datadog's standard attributes use different names (`http.url_details.host`, `network.bytes_written`); remap in a pipeline if you want them, see [Field mappings](/docs/integrations/field-mappings/).
+Create a log monitor or a Cloud SIEM rule on `service:artex-cc @event_name:artex.alert`, grouped by `@security_rule.name` and `@artex.identity`. Datadog's standard attributes use different names (`http.url_details.host`, `network.bytes_written`); remap in a pipeline if you want them, see [Field mappings](/docs/integrations/field-mappings/).
 
 ## Validation
 

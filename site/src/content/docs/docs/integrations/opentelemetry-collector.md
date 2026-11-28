@@ -13,8 +13,8 @@ The Collector is the most general route: every backend on these pages accepts OT
 
 ## What this config does
 
-- Receives ARTEX's OTLP export on port 4318 (`ARTEX_AUDIT_OTLP=on`, plus ARTEX's own logs and metrics if enabled), and also tails the JSONL files with `file_log`. Use one or the other for audit records; both are shown.
-- Parses each JSONL line into attributes, takes the record time as the log timestamp and the severity from `severity`, and moves `service.name` onto the resource. It then replaces the body with the event name, because the parsed line would otherwise still carry every field in the body, including any the redaction step later removes from the attributes.
+- Receives ARTEX's OTLP export on port 4318 (`ARTEX_AUDIT_OTLP=target,agent,anthropic`, plus ARTEX's own logs and metrics if enabled), and also tails the JSONL files with `file_log`. Use one or the other for audit records; both are shown.
+- Parses each JSONL line into attributes, takes the record time as the log timestamp and the severity from `severity_text`, and moves the four resource attributes (`service.name`, `service.version`, `service.instance.id`, `artex.engagement_id`) onto the resource. It then lifts `event_name` and `body` into the log record's own fields, which also replaces the parsed line in the body, so a field the redaction step removes from the attributes does not survive there. Records that arrive over OTLP already have this shape.
 - Scrubs common secret-bearing query parameters again as defense in depth. ARTEX already redacts before export; this is for a site policy that is stricter.
 - Routes by `artex.stream` to three pipelines. The `anthropic` pipeline runs an allow-list `redaction` processor, so only metadata leaves.
 - Scrapes ARTEX's `/metrics` and forwards metrics with the OTLP ones.
@@ -23,7 +23,7 @@ The Collector is the most general route: every backend on these pages accepts OT
 ```yaml
 # Illustrative: written against the draft artex.audit/v1 schema.
 receivers:
-  # ARTEX's OTLP export (ARTEX_AUDIT_OTLP=on) and its own logs and metrics.
+  # ARTEX's OTLP export (ARTEX_AUDIT_OTLP) and its own logs and metrics.
   otlp:
     protocols:
       http:
@@ -45,10 +45,20 @@ receivers:
           layout_type: gotime
           layout: "2006-01-02T15:04:05.999999999Z07:00"
         severity:
-          parse_from: attributes.severity
+          parse_from: attributes.severity_text
+      # The four resource attributes go on the resource, as they would over OTLP.
       - type: move
         from: attributes["service.name"]
         to: resource["service.name"]
+      - type: move
+        from: attributes["service.version"]
+        to: resource["service.version"]
+      - type: move
+        from: attributes["service.instance.id"]
+        to: resource["service.instance.id"]
+      - type: move
+        from: attributes["artex.engagement_id"]
+        to: resource["artex.engagement_id"]
 
   # ARTEX's Prometheus endpoint (--metrics-listen).
   prometheus/artex:
@@ -72,19 +82,24 @@ processors:
     log_statements:
       - context: log
         statements:
-          # The parsed JSONL line stays in the body; keep only the event name there.
-          - set(log.body, log.attributes["event.name"]) where log.attributes["event.name"] != nil
+          # time, severity_*, event_name and body are log record fields, not attributes.
+          # Lifting body also drops the parsed line, which would otherwise still carry every field.
+          - set(log.event_name, log.attributes["event_name"]) where log.attributes["event_name"] != nil
+          - set(log.body, log.attributes["body"]) where log.attributes["body"] != nil
+          - delete_matching_keys(log.attributes, "^(time|severity_number|severity_text|event_name|body)$")
           - replace_pattern(log.attributes["url.full"], "([?&](token|key|code|session)=)[^&]*", "$${1}REDACTED")
           - delete_key(log.attributes, "user_agent.original")
   # Allow-list gate for the anthropic stream.
   redaction/anthropic:
     allow_all_keys: false
     allowed_keys:
-      - schema
-      - time
-      - event.name
-      - event.id
-      - severity
+      # The allow-list applies to resource attributes too.
+      - service.name
+      - service.version
+      - service.instance.id
+      - artex.engagement_id
+      - log.record.uid
+      - artex.schema_version
       - artex.stream
       - artex.seq
       - session.id
@@ -94,9 +109,10 @@ processors:
       - gen_ai.response.id
       - gen_ai.usage.input_tokens
       - gen_ai.usage.output_tokens
+      - gen_ai.usage.cache_read.input_tokens
       - server.address
       - http.response.status_code
-      - artex.prompt.sha256
+      - artex.prompt.hmac
     blocked_values:
       - "sk-ant-[A-Za-z0-9_-]+"
     summary: info
@@ -151,7 +167,7 @@ Environment:
 | Variable | Example |
 |---|---|
 | `ARTEX_AUDIT_DIR` | `/artex/audit` (the ARTEX data volume mounted read-only) |
-| `ARTEX_METRICS_ADDR` | `artex:9464` |
+| `ARTEX_METRICS_ADDR` | `artex:9464`, the host and port ARTEX's `--metrics-listen` serves on |
 | `BACKEND_OTLP_ENDPOINT` | Your backend's OTLP/HTTP base URL |
 | `BACKEND_AUTH_HEADER` | The value of the `Authorization` header your backend expects |
 | `ARCHIVE_OTLP_ENDPOINT` | A second OTLP destination, for example a long-retention store |
@@ -159,10 +175,9 @@ Environment:
 On the ARTEX side, point the OTLP exporter at the Collector:
 
 ```sh
-ARTEX_AUDIT_OTLP=on
-ARTEX_AUDIT_OTLP_STREAMS=target,agent,anthropic
-ARTEX_OTEL_LOGS=on
-ARTEX_OTEL_METRICS=on
+ARTEX_AUDIT_OTLP=target,agent,anthropic
+ARTEX_LOGS_OTLP=on
+ARTEX_METRICS_OTLP=on
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
@@ -178,5 +193,5 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ## Validation
 
 - `otelcol-contrib validate --config=collector.yaml` with otelcol-contrib 0.166.0: passed. A deliberately misspelled OTTL function failed validation, so the check does parse OTTL statements.
-- A run with the exporters replaced by `debug` and three sample records per stream: records were parsed with the right timestamps and severities, routed to the matching pipeline, the `url.full` query value stayed `REDACTED`, and the `anthropic` record kept only allow-listed attributes.
+- A run with the exporters replaced by `debug` and three sample records per stream: records were parsed with the right timestamps and severities, routed to the matching pipeline, the `url.full` query value stayed `REDACTED`, and the `anthropic` record kept only allow-listed attributes. Re-run after the field list was settled: records from the file path came out with `event_name` and `body` as log record fields and the four resource attributes on the resource.
 - Not run against a real backend.

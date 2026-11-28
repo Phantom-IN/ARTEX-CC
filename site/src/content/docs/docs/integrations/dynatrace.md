@@ -14,9 +14,9 @@ Illustrative configuration against the draft `artex.audit/v1` schema. The audit 
 Dynatrace's OTLP endpoint takes protobuf over HTTP only (no gRPC, no JSON), which is ARTEX's default.
 
 ```sh
-ARTEX_AUDIT_OTLP=on
-ARTEX_OTEL_LOGS=on
-ARTEX_OTEL_METRICS=on
+ARTEX_AUDIT_OTLP=target,agent
+ARTEX_LOGS_OTLP=on
+ARTEX_METRICS_OTLP=on
 OTEL_EXPORTER_OTLP_ENDPOINT=https://<environment-id>.live.dynatrace.com/api/v2/otlp
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Api-Token <token>"
@@ -45,7 +45,20 @@ receivers:
           layout_type: gotime
           layout: "2006-01-02T15:04:05.999999999Z07:00"
         severity:
-          parse_from: attributes.severity
+          parse_from: attributes.severity_text
+      # The four resource attributes go on the resource, as they would over OTLP.
+      - type: move
+        from: attributes["service.name"]
+        to: resource["service.name"]
+      - type: move
+        from: attributes["service.version"]
+        to: resource["service.version"]
+      - type: move
+        from: attributes["service.instance.id"]
+        to: resource["service.instance.id"]
+      - type: move
+        from: attributes["artex.engagement_id"]
+        to: resource["artex.engagement_id"]
   prometheus/artex:
     config:
       scrape_configs:
@@ -59,7 +72,11 @@ processors:
     log_statements:
       - context: log
         statements:
-          - set(log.body, log.attributes["event.name"]) where log.attributes["event.name"] != nil
+          # time, severity_*, event_name and body are log record fields, not attributes.
+          # Lifting body also drops the parsed line, which would otherwise still carry every field.
+          - set(log.event_name, log.attributes["event_name"]) where log.attributes["event_name"] != nil
+          - set(log.body, log.attributes["body"]) where log.attributes["body"] != nil
+          - delete_matching_keys(log.attributes, "^(time|severity_number|severity_text|event_name|body)$")
   # Dynatrace accepts delta metrics only; /metrics is cumulative.
   cumulativetodelta: {}
 
@@ -81,7 +98,7 @@ service:
       exporters: [otlphttp/dynatrace]
 ```
 
-The transform keeps the body to the event name, so attributes carry the fields and Dynatrace does not store the whole line again as `content`.
+The transform moves `event_name` and the short `body` summary into the log record, so attributes carry the fields and Dynatrace does not store the whole line again as `content`.
 
 ## Route 3: OneAgent or the Log Ingest API
 
@@ -94,7 +111,7 @@ On a host with OneAgent, add a custom log source for the absolute paths of the s
 
 ```
 fetch logs
-| filter service.name == "artex-cc" and event.name == "artex.alert"
+| filter service.name == "artex-cc" and event_name == "artex.alert"
 | fields timestamp, security_rule.name, artex.identity, server.address, artex.task_id
 ```
 
@@ -102,7 +119,7 @@ fetch logs
 
 ```
 fetch logs
-| filter service.name == "artex-cc" and artex.stream == "target" and event.name == "artex.egress.http"
+| filter service.name == "artex-cc" and artex.stream == "target" and event_name == "artex.http"
 | makeTimeseries out_of_scope = countIf(artex.in_scope == false), by:{artex.identity}
 ```
 

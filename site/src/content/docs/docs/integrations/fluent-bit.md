@@ -49,7 +49,7 @@ pipeline:
       mode: tls
       syslog_format: rfc5424
       syslog_appname_preset: artex-cc
-      syslog_message_key: event.name
+      syslog_message_key: body
 ```
 
 `parsers.yaml`:

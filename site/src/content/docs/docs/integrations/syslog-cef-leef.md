@@ -21,7 +21,8 @@ transforms:
     type: remap
     inputs: [artex_alerts]
     source: |
-      sev = if ."severity" == "WARN" { "6" } else if ."severity" == "ERROR" { "9" } else { "3" }
+      level = string(."artex.alert.severity") ?? "info"
+      sev = if level == "critical" { "10" } else if level == "high" { "8" } else if level == "warning" { "5" } else if level == "notice" { "3" } else { "1" }
       cef = "CEF:0|ARTEX-CC|artex-cc|v1|" + (string(."security_rule.name") ?? "artex.alert") + "|ARTEX egress alert|" + sev +
         "|rt=" + (string(."time") ?? "") +
         " dhost=" + (string(."server.address") ?? "") +

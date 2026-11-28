@@ -51,7 +51,7 @@ filebeat.inputs:
       - add_fields:
           when:
             equals:
-              event.name: "artex.alert"
+              event_name: "artex.alert"
           target: ""
           fields:
             event.kind: alert
@@ -82,7 +82,7 @@ Retention: set `data_retention` on the data stream lifecycle, for example `7d` f
 
 ## Route 2: OTLP
 
-- Elastic Cloud Hosted and Serverless offer a managed OTLP endpoint. Point ARTEX at it with `OTEL_EXPORTER_OTLP_ENDPOINT=<motlp endpoint>` and `OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey <key>"`, plus `ARTEX_AUDIT_OTLP=on`.
+- Elastic Cloud Hosted and Serverless offer a managed OTLP endpoint. Point ARTEX at it with `OTEL_EXPORTER_OTLP_ENDPOINT=<motlp endpoint>` and `OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey <key>"`, plus `ARTEX_AUDIT_OTLP=target,agent`.
 - Self-managed Elasticsearch has an `/_otlp` endpoint that takes OTLP/HTTP protobuf only. Its logs support is in technical preview in 9.5.
 - OTel-native storage keeps attributes under `attributes.*` and bypasses ingest pipelines. Elastic's passthrough makes them queryable at the top level, but whether prebuilt Security rules behave the same on `logs-*.otel-*` streams is not documented; test before relying on it. Route 1 is the safer choice for Security.
 - To route the streams to separate data streams over OTLP, put an [OpenTelemetry Collector](/docs/integrations/opentelemetry-collector/) (or EDOT) in front and set `data_stream.dataset` from `artex.stream` there.
@@ -99,13 +99,13 @@ Independent rules, as defense in depth (KQL unless noted):
 | `domain.new` | New terms on `artex.registered_domain`, history window `now-14d` |
 | `dest.exfil` | Indicator match against a list of paste and webhook services you maintain |
 | `body.large` | `http.request.body.bytes > 65536 and artex.in_scope:false` |
-| `audit.tamper` | `event.name:artex.alert and security_rule.name:audit.tamper` |
+| `audit.tamper` | `event_name:artex.alert and security_rule.name:audit.tamper` |
 
 `secret.leak` stays in ARTEX: only ARTEX holds the stored credentials, and the exported records do not contain them.
 
 ## ARTEX's own telemetry
 
-Scrape `/metrics` with the Elastic Agent Prometheus integration or EDOT's Prometheus receiver. Send server logs with `ARTEX_OTEL_LOGS=on` over OTLP, or collect JSON stderr (`ARTEX_LOG_FORMAT=json`) with the container input.
+Scrape `/metrics` with the Elastic Agent Prometheus integration or EDOT's Prometheus receiver. Send server logs with `ARTEX_LOGS_OTLP=on` over OTLP, or collect JSON stderr (`ARTEX_LOG_FORMAT=json`) with the container input.
 
 ## Validation
 

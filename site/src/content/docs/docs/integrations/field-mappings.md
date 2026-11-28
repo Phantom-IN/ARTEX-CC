@@ -11,12 +11,12 @@ These tables are a draft against the unreleased `artex.audit/v1` schema. They ha
 
 ARTEX writes one set of names: OpenTelemetry semantic conventions for standard fields, `gen_ai.*` where it applies (Development status upstream), and `artex.*` for everything else. It does not emit alias fields. Rename in your shipper or parser when a backend expects another schema; the vendor pages show where.
 
-## HTTP egress (`artex.egress.http`)
+## HTTP egress (`artex.http`)
 
 | ARTEX (OTel) | ECS | Splunk CIM (Web) | OCSF HTTP Activity (4002) | CrowdStrike CPS | Google SecOps UDM |
 |---|---|---|---|---|---|
 | `time` | `@timestamp` | `_time` | `time` | `@timestamp` | `metadata.event_timestamp` |
-| `event.id` | `event.id` | `id` | `metadata.uid` | `event.id` | `metadata.product_log_id` |
+| `log.record.uid` | `event.id` | `id` | `metadata.uid` | `event.id` | `metadata.product_log_id` |
 | `http.request.method` | `http.request.method` | `http_method` | `http_request.http_method` | `http.request.method` | `network.http.method` |
 | `url.full` | `url.full` | `url` | `http_request.url.url_string` | `url.full` | `target.url` |
 | `server.address` | `destination.domain` | `dest` | `dst_endpoint.hostname` | `destination.domain` | `target.hostname` |
@@ -37,12 +37,13 @@ ARTEX writes one set of names: OpenTelemetry semantic conventions for standard f
 | `security_rule.name` | `rule.id` | `signature_id` | `finding_info.analytic.uid` | `rule.id` | `security_result.rule_id` |
 | `security_rule.category` | `rule.category` | `category` | `finding_info.types` | `rule.category` | `security_result.category_details` |
 | `artex.alert.severity` | `event.severity` (numeric) | `severity` | `severity_id` | `event.severity` | `security_result.severity` |
+| `body` | `message` | `description` | `message` | `message` | `metadata.description` |
 | `artex.subject_event_id` | `event.reference` (custom) | `artex.subject_event_id` | `evidences` | `Vendor.artex.subject_event_id` | `security_result.about` |
 | constant | `event.kind: alert` | tag `alert` | `class_uid: 2004` | `#event.kind: alert` | `metadata.event_type: GENERIC_EVENT` |
 
-ARTEX severities are `info`, `notice`, `warning`, `high`, `critical`. CIM expects `informational`, `low`, `medium`, `high`, `critical`; map `notice` to `low` and `warning` to `medium`.
+ARTEX severities are `info`, `notice`, `warning`, `high`, `critical`. The record's own `severity_text` (`INFO`, `WARN`, `ERROR`) is coarser and maps to ECS `log.level`. CIM expects `informational`, `low`, `medium`, `high`, `critical`; map `notice` to `low` and `warning` to `medium`.
 
-## Tool calls (`artex.mcp.tool_call`)
+## Tool calls (`artex.tool_call`)
 
 | ARTEX (OTel) | ECS | Splunk CIM | OCSF | Google SecOps UDM |
 |---|---|---|---|---|

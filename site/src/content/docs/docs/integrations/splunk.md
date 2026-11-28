@@ -29,7 +29,7 @@ index = artex
 ignoreOlderThan = 7d
 ```
 
-The forwarder recognizes files by a CRC of their first 256 bytes. ARTEX rotates by rename and starts every line with a unique `time` and `event.id`, so rotated files are neither skipped nor indexed twice. Give the `anthropic` stream its own index if you ingest it, so retention and role access can differ.
+The forwarder recognizes files by a CRC of their first 256 bytes. ARTEX rotates by rename and starts every line with a unique `time` and `log.record.uid`, so rotated files are neither skipped nor indexed twice. Give the `anthropic` stream its own index if you ingest it, so retention and role access can differ.
 
 `props.conf` for the sourcetypes, in an add-on installed on search heads and indexers:
 
@@ -60,10 +60,10 @@ Use search-time `KV_MODE = json` or forwarder-side `INDEXED_EXTRACTIONS = json`,
 ```ini
 # eventtypes.conf
 [artex_web]
-search = sourcetype="artex:target" "event.name"="artex.egress.http"
+search = sourcetype="artex:target" event_name="artex.http"
 
 [artex_alert]
-search = sourcetype="artex:target" "event.name"="artex.alert"
+search = sourcetype="artex:*" event_name="artex.alert"
 ```
 
 ```ini
@@ -97,7 +97,7 @@ receivers:
           layout_type: gotime
           layout: "2006-01-02T15:04:05.999999999Z07:00"
         severity:
-          parse_from: attributes.severity
+          parse_from: attributes.severity_text
   prometheus/artex:
     config:
       scrape_configs:
@@ -179,7 +179,7 @@ Splunk Enterprise listens on port 8088 by default; paid Splunk Cloud Platform st
 
 ```
 # ARTEX-raised alerts, high and critical
-index=artex sourcetype="artex:target" "event.name"="artex.alert" "artex.alert.severity" IN (high, critical)
+index=artex event_name="artex.alert" "artex.alert.severity" IN (high, critical)
 | table _time security_rule.name user dest artex.task_id artex.subject_event_id
 
 # Out-of-scope egress per agent, 5-minute buckets
@@ -195,7 +195,7 @@ In Enterprise Security 8, one event-based detection over `tag=alert app=artex` c
 
 ## ARTEX's own telemetry
 
-Route 2 already scrapes `/metrics` into a metrics index. If you use Observability Cloud, ARTEX's OTLP metrics can go there directly with `OTEL_EXPORTER_OTLP_HEADERS=X-SF-Token=<token>` and `ARTEX_OTEL_METRICS=on`.
+Route 2 already scrapes `/metrics` into a metrics index. If you use Observability Cloud, ARTEX's OTLP metrics can go there directly with `OTEL_EXPORTER_OTLP_HEADERS=X-SF-Token=<token>` and `ARTEX_METRICS_OTLP=on`.
 
 ## Validation
 
