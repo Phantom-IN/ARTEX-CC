@@ -134,6 +134,26 @@ func TestDeleteClearsPendingIndexText(t *testing.T) {
 	}
 }
 
+// DeleteAll also drops pending rows that no longer match an exchange, such as
+// one left behind when a reused id replaced its exchange.
+func TestDeleteAllClearsOrphanPendingText(t *testing.T) {
+	tr := openTestTraffic(t)
+	if tr.ftsq == nil {
+		t.Skip("no full-text index in this build")
+	}
+	tr.ftsq.close()
+	if _, err := tr.db.Exec(`INSERT INTO ex_fts_pending(rowid,id,content) VALUES(424242,'gone','password=orphan')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tr.DeleteAll(); err != nil {
+		t.Fatal(err)
+	}
+	var pending int
+	if err := tr.db.QueryRow(`SELECT count(*) FROM ex_fts_pending`).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("pending after DeleteAll = %d, %v; want 0", pending, err)
+	}
+}
+
 // The broad search box does not wait for an indexing backlog; it still matches
 // metadata at once.
 func TestBroadSearchDoesNotWaitForIndexer(t *testing.T) {
